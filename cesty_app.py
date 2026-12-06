@@ -3,7 +3,113 @@ from streamlit_gsheets import GSheetsConnection
 import pandas as pd
 from datetime import datetime
 
-st.set_page_config(page_title="Evidence jízd", page_icon="🚐")
+st.set_page_config(page_title="Evidence jízd", page_icon="🚐", layout="centered")
+
+# --- VLASTNÍ CSS ANIMACE A MODERNÍ DESIGN ---
+st.markdown("""
+<style>
+    /* Definice animací */
+    @keyframes fadeSlideUp {
+        0% {
+            opacity: 0;
+            transform: translateY(18px);
+        }
+        100% {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    @keyframes pulseGlow {
+        0% { box-shadow: 0 4px 15px rgba(0, 132, 255, 0.15); }
+        50% { box-shadow: 0 6px 25px rgba(0, 132, 255, 0.35); }
+        100% { box-shadow: 0 4px 15px rgba(0, 132, 255, 0.15); }
+    }
+
+    /* Plynulý nájezd hlavního kontejneru */
+    .block-container {
+        animation: fadeSlideUp 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Animace tlačítek */
+    div.stButton > button {
+        border-radius: 12px !important;
+        font-weight: 600 !important;
+        transition: all 0.25s cubic-bezier(0.25, 0.8, 0.25, 1) !important;
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12) !important;
+    }
+
+    div.stButton > button:hover {
+        transform: translateY(-2px) scale(1.01) !important;
+        box-shadow: 0 8px 20px rgba(0, 132, 255, 0.28) !important;
+        border-color: #0084ff !important;
+    }
+
+    div.stButton > button:active {
+        transform: translateY(1px) scale(0.98) !important;
+    }
+
+    /* Styl a animace karty s výpočtem ceny */
+    .price-card {
+        background: linear-gradient(135deg, rgba(0, 132, 255, 0.14), rgba(0, 212, 255, 0.06));
+        border-left: 5px solid #0084ff;
+        padding: 16px 20px;
+        border-radius: 14px;
+        margin: 12px 0 18px 0;
+        animation: fadeSlideUp 0.4s ease-out, pulseGlow 3s infinite ease-in-out;
+        transition: transform 0.3s ease;
+    }
+
+    .price-card:hover {
+        transform: scale(1.01);
+    }
+
+    .price-title {
+        font-size: 0.9rem;
+        opacity: 0.8;
+        margin-bottom: 4px;
+    }
+
+    .price-value {
+        font-size: 1.65rem;
+        font-weight: 800;
+        color: #0084ff;
+    }
+
+    /* Plynulý přechod záložek (Tabs) */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 8px;
+    }
+
+    .stTabs [data-baseweb="tab"] {
+        border-radius: 10px 10px 0 0;
+        padding: 10px 18px;
+        transition: all 0.25s ease;
+    }
+
+    .stTabs [data-baseweb="tab"]:hover {
+        background-color: rgba(0, 132, 255, 0.08);
+        transform: translateY(-1px);
+    }
+
+    /* Nájezd tabulek a editorů */
+    [data-testid="stDataFrame"], [data-testid="stTable"], [data-testid="stDataEditor"] {
+        animation: fadeSlideUp 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+        border-radius: 12px;
+        overflow: hidden;
+    }
+
+    /* Zaškrtávací políčka v bočním panelu */
+    [data-testid="stSidebar"] .stCheckbox {
+        transition: transform 0.18s ease, padding-left 0.18s ease;
+    }
+
+    [data-testid="stSidebar"] .stCheckbox:hover {
+        transform: translateX(4px);
+    }
+</style>
+""", unsafe_allow_html=True)
 
 # Propojení s Google Sheets
 conn = st.connection("gsheets", type=GSheetsConnection)
@@ -12,7 +118,6 @@ conn = st.connection("gsheets", type=GSheetsConnection)
 def nacti_data():
     try:
         df = conn.read(ttl=0)
-        # Odstraní případné prázdné řádky z Google tabulky
         return df.dropna(how="all")
     except:
         return pd.DataFrame(columns=["Datum", "Auto", "Celkova_Cena", "Pocet_Lidi", "Cena_na_osobu", "Jmena"])
@@ -36,9 +141,16 @@ with st.sidebar:
 if vybrani_lidi:
     pocet = len(vybrani_lidi)
     cena_os = round(cena_celkem / pocet, 2)
-    st.info(f"Výpočet: **{cena_os} Kč / osoba**")
     
-    if st.button("✅ ULOŽIT JÍZDU DO TABULKY"):
+    # Animovaná karta výpočtu místo obyčejného st.info
+    st.markdown(f"""
+    <div class="price-card">
+        <div class="price-title">🚗 {auto} • {pocet} os. ({", ".join(vybrani_lidi)})</div>
+        <div class="price-value">{cena_os} Kč / osoba</div>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    if st.button("✅ ULOŽIT JÍZDU DO TABULKY", use_container_width=True):
         df_stare = nacti_data()
         novy_radek = pd.DataFrame([{
             "Datum": str(datum),
@@ -50,7 +162,7 @@ if vybrani_lidi:
         }])
         df_vse = pd.concat([df_stare, novy_radek], ignore_index=True)
         conn.update(data=df_vse)
-        st.success("Uloženo do Google Sheets!")
+        st.toast("Jízda úspěšně zapsána do tabulky!", icon="✅")
         st.balloons()
         st.rerun()
 
@@ -65,6 +177,7 @@ if not hist.empty:
         st.dataframe(hist, use_container_width=True)
         if st.button("⬅️ Smazat poslední záznam"):
             conn.update(data=hist.drop(hist.index[-1]))
+            st.toast("Poslední záznam byl smazán.", icon="🗑️")
             st.rerun()
             
     with tab2:
@@ -77,11 +190,9 @@ if not hist.empty:
         with col_d2:
             d_do = st.date_input("Do:", hist['Datum'].max())
         
-        # Filtrovaný výběr
         mask = (hist['Datum'] >= d_od) & (hist['Datum'] <= d_do)
         filtrovana_data = hist.loc[mask].copy()
         
-        # Paměť pro tlačítka Vybrat vše / Zrušit výběr
         if "vybrat_vse_stav" not in st.session_state:
             st.session_state.vybrat_vse_stav = True
         if "editor_verze" not in st.session_state:
