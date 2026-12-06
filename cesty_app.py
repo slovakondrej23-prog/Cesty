@@ -8,7 +8,6 @@ st.set_page_config(page_title="Evidence jízd", page_icon="🚐", layout="center
 # --- VLASTNÍ CSS ANIMACE A MODERNÍ DESIGN ---
 st.markdown("""
 <style>
-    /* Definice animací */
     @keyframes fadeSlideUp {
         0% {
             opacity: 0;
@@ -26,12 +25,10 @@ st.markdown("""
         100% { box-shadow: 0 4px 15px rgba(0, 132, 255, 0.15); }
     }
 
-    /* Plynulý nájezd hlavního kontejneru */
     .block-container {
         animation: fadeSlideUp 0.55s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    /* Animace tlačítek */
     div.stButton > button {
         border-radius: 12px !important;
         font-weight: 600 !important;
@@ -50,7 +47,6 @@ st.markdown("""
         transform: translateY(1px) scale(0.98) !important;
     }
 
-    /* Styl a animace karty s výpočtem ceny */
     .price-card {
         background: linear-gradient(135deg, rgba(0, 132, 255, 0.14), rgba(0, 212, 255, 0.06));
         border-left: 5px solid #0084ff;
@@ -77,7 +73,6 @@ st.markdown("""
         color: #0084ff;
     }
 
-    /* Plynulý přechod záložek (Tabs) */
     .stTabs [data-baseweb="tab-list"] {
         gap: 8px;
     }
@@ -93,14 +88,12 @@ st.markdown("""
         transform: translateY(-1px);
     }
 
-    /* Nájezd tabulek a editorů */
     [data-testid="stDataFrame"], [data-testid="stTable"], [data-testid="stDataEditor"] {
         animation: fadeSlideUp 0.5s cubic-bezier(0.22, 1, 0.36, 1);
         border-radius: 12px;
         overflow: hidden;
     }
 
-    /* Zaškrtávací políčka v bočním panelu */
     [data-testid="stSidebar"] .stCheckbox {
         transition: transform 0.18s ease, padding-left 0.18s ease;
     }
@@ -118,7 +111,7 @@ conn = st.connection("gsheets", type=GSheetsConnection)
 def nacti_data():
     try:
         df = conn.read(ttl=0)
-        return df.dropna(how="all")
+        return df.dropna(how="all").reset_index(drop=True)
     except:
         return pd.DataFrame(columns=["Datum", "Auto", "Celkova_Cena", "Pocet_Lidi", "Cena_na_osobu", "Jmena"])
 
@@ -142,7 +135,6 @@ if vybrani_lidi:
     pocet = len(vybrani_lidi)
     cena_os = round(cena_celkem / pocet, 2)
     
-    # Animovaná karta výpočtu místo obyčejného st.info
     st.markdown(f"""
     <div class="price-card">
         <div class="price-title">🚗 {auto} • {pocet} os. ({", ".join(vybrani_lidi)})</div>
@@ -175,9 +167,25 @@ if not hist.empty:
     
     with tab1:
         st.dataframe(hist, use_container_width=True)
-        if st.button("⬅️ Smazat poslední záznam"):
-            conn.update(data=hist.drop(hist.index[-1]))
-            st.toast("Poslední záznam byl smazán.", icon="🗑️")
+        
+        st.write("### 🗑️ Smazání konkrétní jízdy")
+        # Vytvoříme přehledný popis pro každou jízdu, aby bylo hned jasné, co mažete
+        moznosti_smazani = {
+            idx: f"#{idx} | {row['Datum']} | {row['Auto']} | {row['Celkova_Cena']} Kč ({row['Jmena']})"
+            for idx, row in hist.iterrows()
+        }
+        
+        vybrany_index = st.selectbox(
+            "Vyber jízdu ke smazání:",
+            options=list(moznosti_smazani.keys()),
+            format_func=lambda x: moznosti_smazani[x],
+            index=len(moznosti_smazani) - 1  # Výchozí je nejnovější jízda
+        )
+        
+        if st.button("🗑️ Smazat vybranou jízdu", use_container_width=True):
+            upravena_hist = hist.drop(index=vybrany_index).reset_index(drop=True)
+            conn.update(data=upravena_hist)
+            st.toast(f"Jízda #{vybrany_index} byla smazána.", icon="🗑️")
             st.rerun()
             
     with tab2:
