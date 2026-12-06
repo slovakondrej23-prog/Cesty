@@ -2,6 +2,9 @@ import streamlit as st
 from streamlit_gsheets import GSheetsConnection
 import pandas as pd
 from datetime import datetime
+import qrcode
+from io import BytesIO
+import unicodedata
 
 st.set_page_config(page_title="Evidence jízd", page_icon="🚐", layout="centered")
 
@@ -73,6 +76,16 @@ st.markdown("""
         color: #0084ff;
     }
 
+    .qr-card {
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(128, 128, 128, 0.25);
+        border-radius: 14px;
+        padding: 14px;
+        text-align: center;
+        margin-bottom: 14px;
+        animation: fadeSlideUp 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
     .stTabs [data-baseweb="tab-list"] {
         gap: 8px;
     }
@@ -107,7 +120,16 @@ st.markdown("""
 # Propojení s Google Sheets
 conn = st.connection("gsheets", type=GSheetsConnection)
 
-# --- NAČÍTÁNÍ DAT ---
+# --- NASTAVENÍ LIDÍ A BANKOVNÍCH ÚČTŮ (IBAN) ---
+SEZNAM_LIDI = ["Ondra", "Jonáš", "Vojta", "Míček", "Pinďa", "Kevin", "Lucka", "Marie"]
+
+# TADY DOPLŇTE SKUTEČNÉ IBAN ÚČTY PRO ONDRU A JONÁŠE (bez mezer)
+UCTY_AUT = {
+    "Auto Ondra": "CZ5608000000002829420153",
+    "Auto Jonáš": "CZ1111111111111111111111"
+}
+
+# --- POMOCNÉ FUNKCE ---
 def nacti_data():
     try:
         df = conn.read(ttl=0)
@@ -115,8 +137,23 @@ def nacti_data():
     except:
         return pd.DataFrame(columns=["Datum", "Auto", "Celkova_Cena", "Pocet_Lidi", "Cena_na_osobu", "Jmena"])
 
-# --- SEZNAM LIDÍ ---
-SEZNAM_LIDI = ["Ondra", "Jonáš", "Vojta", "Míček", "Pinďa", "Kevin", "Lucka", "Marie"]
+def bez_diakritiky(text):
+    return "".join(c for c in unicodedata.normalize("NFD", text) if unicodedata.category(c) != "Mn")
+
+def vytvor_qr_platbu(iban, castka, zprava):
+    # Český bankovní standard SPAYD (funguje ve všech českých bankovních aplikacích)
+    cisty_iban = iban.replace(" ", "").upper()
+    cista_zprava = bez_diakritiky(zprava)[:60]
+    spd_retezec = f"SPD*1.0*ACC:{cisty_iban}*AM:{castka:.2f}*CC:CZK*MSG:{cista_zprava}"
+    
+    qr = qrcode.QRCode(box_size=8, border=2)
+    qr.add_data(spd_retezec)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="black", back_color="white")
+    
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
 
 st.title("🚐 Evidence jízd")
 
@@ -163,13 +200,12 @@ st.divider()
 hist = nacti_data()
 
 if not hist.empty:
-    tab1, tab2 = st.tabs(["📋 Seznam jízd", "💰 Vyúčtování"])
+    tab1, tab2 = st.tabs(["📋 Seznam jízd", "💰 Vyúčtování & QR"])
     
     with tab1:
         st.dataframe(hist, use_container_width=True)
         
         st.write("### 🗑️ Smazání konkrétní jízdy")
-        # Vytvoříme přehledný popis pro každou jízdu, aby bylo hned jasné, co mažete
         moznosti_smazani = {
             idx: f"#{idx} | {row['Datum']} | {row['Auto']} | {row['Celkova_Cena']} Kč ({row['Jmena']})"
             for idx, row in hist.iterrows()
@@ -179,7 +215,7 @@ if not hist.empty:
             "Vyber jízdu ke smazání:",
             options=list(moznosti_smazani.keys()),
             format_func=lambda x: moznosti_smazani[x],
-            index=len(moznosti_smazani) - 1  # Výchozí je nejnovější jízda
+            index=len(moznosti_smazani) - 1
         )
         
         if st.button("🗑️ Smazat vybranou jízdu", use_container_width=True):
@@ -234,11 +270,48 @@ if not hist.empty:
             for _, r in vyber.iterrows():
                 for clovek in str(r["Jmena"]).split(", "):
                     if clovek:
-                        seznam.append({"Jméno": clovek, "Částka": r["Cena_na_osobu"]})
+                        seznam.append({
+                            "Jméno": clovek,
+                            "Auto": r["Auto"],
+                            "Částka": r["Cena_na_osobu"]
+                        })
             
+            df_platby = pd.DataFrame(seznam)
+            
+            # 1. Celkový přehled po osobách
             st.write("### Celkem k vybrání:")
-            souhrn = pd.DataFrame(seznam).groupby("Jméno")["Částka"].sum().reset_index()
+            souhrn = df_platby.groupby("Jméno")["Částka"].sum().reset_index()
             souhrn = souhrn.sort_values(by="Částka", ascending=False)
             st.table(souhrn.style.format({"Částka": "{:.2f} Kč"}))
+            
+            # 2. QR kódy rozdělené podle auta (komu se platí)
+            st.write("### 📱 QR kódy pro platbu")
+            st.caption("Kód automaticky vyplní číslo účtu majitele auta, částku i poznámku.")
+            
+            platby_podle_auta = df_platby.groupby(["Auto", "Jméno"])["Částka"].sum().reset_index()
+            
+            # Zobrazíme QR kódy ve dvou sloupcích vedle sebe
+            cols_qr = st.columns(2)
+            for idx, radek in platby_podle_auta.iterrows():
+                jmeno = radek["Jméno"]
+                auto_nazev = radek["Auto"]
+                castka = radek["Částka"]
+                iban = UCTY_AUT.get(auto_nazev, "CZ0000000000000000000000")
+                
+                # Přeskočíme QR kód, pokud platí Ondra sám sobě nebo Jonáš sám sobě
+                if (auto_nazev == "Auto Ondra" and jmeno == "Ondra") or (auto_nazev == "Auto Jonáš" and jmeno == "Jonáš"):
+                    continue
+                
+                zprava = f"Jizdy {d_od.strftime('%d.%m.')}-{d_do.strftime('%d.%m.')} ({jmeno})"
+                qr_obrazek = vytvor_qr_platbu(iban, castka, zprava)
+                
+                with cols_qr[idx % 2]:
+                    st.markdown(f"""
+                    <div class="qr-card">
+                        <strong>{jmeno}</strong> ➔ {auto_nazev}<br>
+                        <span style="font-size: 1.25rem; font-weight: 800; color: #0084ff;">{castka:.2f} Kč</span>
+                    </div>
+                    """, unsafe_allow_html=True)
+                    st.image(qr_obrazek, use_container_width=True)
         else:
             st.info("Žádná jízda není vybrána.")
