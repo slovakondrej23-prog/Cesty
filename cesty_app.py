@@ -16,9 +16,9 @@ def nacti_data():
         return pd.DataFrame(columns=["Datum", "Auto", "Celkova_Cena", "Pocet_Lidi", "Cena_na_osobu", "Jmena"])
 
 # --- SEZNAM LIDÍ (Můžete si upravit) ---
-SEZNAM_LIDI = ["Ondra", "Jonáš", "Vojta", "Míček", "Pinďa", "Kevin","Verča","Marie"]
+SEZNAM_LIDI = ["Ondra", "Jonáš", "Vojta", "Míček", "Pinďa", "Kevin","Lucka","Marie"]
 
-st.title("🚐 Evidence jízd (Trvalá)")
+st.title("🚐 Evidence jízd")
 
 # --- BOČNÍ PANEL ---
 with st.sidebar:
